@@ -1,0 +1,67 @@
+# Reusable workflow. Saves the "model" artifact (model.pkl + metrics.json) and the
+# MLflow results; fails if the test score misses the quality gate.
+name: Model training and testing
+
+on:
+  workflow_call:
+    inputs:
+      n_estimators:
+        description: "Number of trees (blank = use params.json)"
+        type: string
+        default: ""
+      max_depth:
+        description: "Max tree depth (blank = use params.json)"
+        type: string
+        default: ""
+
+jobs:
+  train-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Get the processed data
+        uses: actions/download-artifact@v8
+        with:
+          name: processed-data
+          path: data/processed/
+
+      - name: Train, test and check the quality gate
+        env:  # inputs are passed as environment variables (safer than pasting them into the script)
+          N_ESTIMATORS: ${{ inputs.n_estimators }}
+          MAX_DEPTH: ${{ inputs.max_depth }}
+        run: |
+          ARGS=""
+          if [ -n "$N_ESTIMATORS" ]; then ARGS="$ARGS --n-estimators $N_ESTIMATORS"; fi
+          if [ -n "$MAX_DEPTH" ]; then ARGS="$ARGS --max-depth $MAX_DEPTH"; fi
+          python src/train.py $ARGS
+
+      - name: Show results in the run summary
+        run: |
+          echo "### Model validation and test scores" >> $GITHUB_STEP_SUMMARY
+          echo '```json' >> $GITHUB_STEP_SUMMARY
+          cat model/metrics.json >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      - name: Save the trained model
+        uses: actions/upload-artifact@v7
+        with:
+          name: model
+          path: model/
+
+      - name: Save MLflow tracking data (open locally with `mlflow ui`)
+        uses: actions/upload-artifact@v7
+        with:
+          name: mlflow-tracking
+          path: |
+            mlflow.db
+            mlruns/
+          if-no-files-found: ignore

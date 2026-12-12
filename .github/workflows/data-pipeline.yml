@@ -1,0 +1,32 @@
+# Reusable workflow (called by mlops-pipeline.yml and retrain.yml). Saves the train,
+# validation and test CSVs as the "processed-data" artifact for the training job.
+name: Data ingestion and preprocessing
+
+on:
+  workflow_call:
+
+jobs:
+  ingest-and-preprocess:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Download raw data
+        run: python src/ingest.py
+
+      - name: Validate, clean and split data
+        run: python src/preprocess.py
+
+      - name: Save processed data for the training stage
+        uses: actions/upload-artifact@v7
+        with:
+          name: processed-data
+          path: data/processed/

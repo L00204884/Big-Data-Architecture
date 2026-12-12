@@ -1,0 +1,24 @@
+# Runs when code is merged into main, or by hand from the Actions tab:
+#   data -> train and test -> build, deploy and release
+name: MLOps pipeline (main)
+
+on:
+  push:
+    branches: ["main"]
+    paths-ignore: ["**.md", "docs/**"]   # documentation changes don't redeploy
+  workflow_dispatch:
+
+jobs:
+  data:
+    uses: ./.github/workflows/data-pipeline.yml
+
+  train:
+    needs: data
+    uses: ./.github/workflows/train-test.yml
+
+  deploy:
+    needs: train
+    uses: ./.github/workflows/deploy.yml
+    permissions:
+      contents: write
+      packages: write

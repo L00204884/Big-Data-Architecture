@@ -1,0 +1,31 @@
+# Runs on every push to a feature/* or dev branch and on every pull request into
+# dev or main. Branch protection on main requires this check to pass.
+name: CI - lint and unit tests
+
+on:
+  push:
+    branches: ["feature/**", "dev"]
+  pull_request:
+    branches: ["dev", "main"]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Lint (code style check with flake8)
+        run: flake8 src app tests
+
+      - name: Unit tests (pytest)
+        run: pytest -v

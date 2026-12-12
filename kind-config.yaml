@@ -1,0 +1,12 @@
+# Kind = "Kubernetes IN Docker": a whole Kubernetes cluster running in Docker containers.
+# One control-plane node + one worker node. Port 30080 on the cluster is mapped to
+# port 8080 on your machine, so the API is reachable at http://localhost:8080
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: wine-cluster
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30080   # the NodePort used by k8s/service.yaml
+        hostPort: 8080         # the port on your laptop / the GitHub runner
+  - role: worker

@@ -1,0 +1,72 @@
+# Continuous training: every Monday at 06:00 UTC, or by hand with new hyperparameters.
+# Retrains on fresh data and deploys only if the new model beats production on the
+# validation set by at least min_f1_gain (params.json).
+name: Continuous training (retrain)
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      n_estimators:
+        description: "Number of trees (blank = params.json)"
+        default: ""
+      max_depth:
+        description: "Max tree depth (blank = params.json)"
+        default: ""
+
+jobs:
+  data:
+    uses: ./.github/workflows/data-pipeline.yml
+
+  train:
+    needs: data
+    uses: ./.github/workflows/train-test.yml
+    with:
+      n_estimators: ${{ inputs.n_estimators }}
+      max_depth: ${{ inputs.max_depth }}
+
+  compare:
+    needs: train
+    runs-on: ubuntu-latest
+    outputs:
+      promote: ${{ steps.decide.outputs.promote }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements-app.txt
+
+      - name: Get the validation data
+        uses: actions/download-artifact@v8
+        with:
+          name: processed-data
+          path: data/processed/
+
+      - name: Get the newly trained model
+        uses: actions/download-artifact@v8
+        with:
+          name: model
+          path: model/
+
+      - name: Get the production model (latest release)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release download --pattern model.pkl --dir production || echo "No production model yet"
+
+      - name: Score both models on the validation set and decide
+        id: decide
+        run: python src/compare.py model/model.pkl production/model.pkl
+
+  deploy:
+    needs: compare
+    if: needs.compare.outputs.promote == 'true'
+    uses: ./.github/workflows/deploy.yml
+    permissions:
+      contents: write
+      packages: write

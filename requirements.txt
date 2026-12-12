@@ -1,0 +1,6 @@
+# Packages needed to RUN THE PIPELINE (ingest, train, test) - includes the app packages
+-r requirements-app.txt
+requests==2.34.2
+mlflow==3.18.0
+pytest==9.2.0
+flake8==7.5.0

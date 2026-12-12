@@ -1,0 +1,7 @@
+# Packages needed to SERVE the model (installed in the Docker image)
+flask==3.1.3
+gunicorn==26.2.0
+scikit-learn==1.9.1
+pandas==3.1.2
+numpy==2.5.5
+joblib==1.6.0

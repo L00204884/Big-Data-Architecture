@@ -1,0 +1,84 @@
+# Reusable workflow, one job, read top to bottom: build the image (model baked in)
+# -> Kind cluster -> deploy -> smoke test -> push the tested image -> GitHub Release
+name: Build, deploy to Kind and register model
+
+on:
+  workflow_call:
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # to create the GitHub Release
+      packages: write          # to push the image to GHCR
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Get the trained model
+        uses: actions/download-artifact@v8
+        with:
+          name: model
+          path: model/
+
+      - name: Name this version, e.g. model-20261208-1430
+        run: |
+          echo "VERSION=model-$(date -u +%Y%m%d-%H%M)" >> $GITHUB_ENV
+          # GHCR image names must be lower case: ${VAR,,} lower-cases the owner
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/wine-quality-api" >> $GITHUB_ENV
+
+      - name: Build the Docker image (model baked in)
+        # --provenance=false: no extra build-metadata manifest, just one plain image
+        run: |
+          docker build --provenance=false \
+            -t wine-quality-api:latest -t $IMAGE:$VERSION -t $IMAGE:latest .
+
+      - name: Create a Kind Kubernetes cluster (2 nodes, see kind-config.yaml)
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: wine-cluster
+          config: kind-config.yaml
+
+      - name: Load the image into the cluster and deploy
+        run: |
+          kind load docker-image wine-quality-api:latest --name wine-cluster
+          kubectl apply -f k8s/
+          kubectl rollout status deployment/wine-api --timeout=180s
+          kubectl get nodes,pods,services -o wide
+
+      - name: Smoke test the live API
+        run: |
+          curl --fail --retry 10 --retry-delay 3 --retry-all-errors http://localhost:8080/health
+          curl --fail -X POST http://localhost:8080/predict \
+               -H "Content-Type: application/json" \
+               -d '{"fixed acidity": 8.5, "volatile acidity": 0.28, "citric acid": 0.56,
+                    "residual sugar": 1.8, "chlorides": 0.092, "free sulfur dioxide": 35,
+                    "total sulfur dioxide": 103, "density": 0.9969, "pH": 3.3,
+                    "sulphates": 0.75, "alcohol": 10.5}'
+          curl --fail http://localhost:8080/model-info
+
+      - name: Show pod logs (predictions are logged here too)
+        if: always()
+        run: kubectl logs -l app=wine-api --tail=20 || echo "No pods to show"
+
+      # Only an image that passed the smoke test is pushed to the registry.
+      # Kind runs the locally loaded image, so a registry error does not stop the release.
+      - name: Push the image to GitHub Container Registry
+        continue-on-error: true
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          for TAG in $VERSION latest; do
+            if ! docker push $IMAGE:$TAG > push.log 2>&1; then
+              # show the error on the run's summary page, then fail the step
+              echo "::error title=docker push failed::$(tail -n 3 push.log | tr '\n' ' ')"
+              exit 1
+            fi
+            cat push.log
+          done
+
+      - name: Publish the model as the new production release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$VERSION" model/model.pkl model/metrics.json \
+            --title "$VERSION" \
+            --notes "Deployed by run ${{ github.run_id }} from commit ${{ github.sha }}"
