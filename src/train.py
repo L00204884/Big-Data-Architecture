@@ -88,7 +88,7 @@ def main():
     final = metrics["test"]
     if final["accuracy"] < gate["min_accuracy"] or final["f1"] < gate["min_f1"]:
         raise SystemExit(f"Quality gate FAILED: {final} vs {gate}")
-    print("Quality gate passed")
+    print("Quality gate passed sucessfully")
 
 
 if __name__ == "__main__":
